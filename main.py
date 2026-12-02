@@ -29,7 +29,7 @@ def format_reviewed_films(rated_array: list, name_array: list, year_array: list,
 
 def fetch_enriched_films(rated_array: list):
     fieldnames = [
-        'Name', 'Year', 'MyRating',
+        'Name', 'Year', 'UserRating',
         'IMDbRating', 'Runtime', 'Genre', 'Country'
     ]
     with open(ENRICHED_FILE, 'w', newline='', encoding='utf-8-sig') as f:
