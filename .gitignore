@@ -1,0 +1,7 @@
+.env
+*.csv
+test.py
+.venv/
+.idea/
+__pycache__/
+*.pyc
