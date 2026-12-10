@@ -61,9 +61,9 @@ def fetch_enriched_films(rated_array: list):
                 'Country': data.get('Country'),})
 
 if __name__ == '__main__':
-    #rated_array: list = []
-    #load_reviewed_films(rated_array)
-    #fetch_enriched_films(rated_array)
+    rated_array: list = []
+    load_reviewed_films(rated_array)
+    fetch_enriched_films(rated_array)
 
     df = pd.read_csv(ENRICHED_FILE, encoding='utf-8-sig')
     df['UserRating'] = 2 * pd.to_numeric(df['UserRating'], errors='coerce')
