@@ -61,9 +61,9 @@ def fetch_enriched_films(rated_array: list):
                 'Country': data.get('Country'),})
 
 if __name__ == '__main__':
-    #rated_array: list = []
-    #load_reviewed_films(rated_array)
-    #fetch_enriched_films(rated_array)
+    rated_array: list = []
+    load_reviewed_films(rated_array)
+    fetch_enriched_films(rated_array)
 
     df = pd.read_csv(ENRICHED_FILE, encoding='utf-8-sig')
     df['UserRating'] = 2 * pd.to_numeric(df['UserRating'], errors='coerce')
@@ -88,3 +88,76 @@ if __name__ == '__main__':
         percentage = rating_count / count * 100
         print(f"Rating: {rating} | Count: {rating_count} | Percentage: {percentage:.2f}%")
 
+    pearson_r = df['UserRating'].corr(df['IMDbRating'], method='pearson')
+    print(f"Pearson r: {pearson_r}")
+    spearman_r = df['UserRating'].corr(df['IMDbRating'], method='spearman')
+    print(f"Spearman r: {spearman_r}")
+
+    df['RatingDiff'] = df['UserRating'] - df['IMDbRating']
+    cols = ['Name', 'Year', 'UserRating', 'IMDbRating', 'RatingDiff']
+    UserIMDB = df.nlargest(5, 'RatingDiff')[cols].to_string(index=False)
+    print(f"\nTop 5 User > IMDb:\n{UserIMDB}")
+    IMDBUser = df.nsmallest(5, 'RatingDiff')[cols].to_string(index=False)
+    print(f"\nTop 5 IMDb > User:\n{IMDBUser}")
+
+    m = 5
+    genres_df = df.dropna(subset=['Genre']).copy()
+    genres_df['Genre'] = genres_df['Genre'].str.split(', ')
+    genres_df = genres_df.explode('Genre')
+    genre_stats = genres_df.groupby('Genre').agg(
+        Count=('UserRating', 'count'),
+        Mean=('UserRating', 'mean'),
+        Median=('UserRating', 'median'),
+        MeanDiff=('RatingDiff', 'mean')
+    )
+    genre_stats['BayesianMean'] = (genre_stats['Count'] * genre_stats['Mean'] + m * user_mean) / (genre_stats['Count'] + m)
+    genre_stats = genre_stats.sort_values('BayesianMean', ascending=False).round(2)
+    print("\nUser Genre Profile:")
+    print(genre_stats)
+
+    countries_df = df.dropna(subset=['Country']).copy()
+    countries_df['Country'] = countries_df['Country'].str.split(', ')
+    countries_df = countries_df.explode('Country')
+    country_stats = countries_df.groupby('Country').agg(
+        Count=('UserRating', 'count'),
+        Mean=('UserRating', 'mean')
+    )
+    country_stats['Percentage'] = country_stats['Count'] / count * 100
+    country_stats['BayesianMean'] = (country_stats['Count'] * country_stats['Mean'] + m * user_mean) / (country_stats['Count'] + m)
+    country_stats = country_stats.sort_values('Count', ascending=False).round(2)
+    print("\nTop 5 Countries:")
+    print(country_stats.head(5))
+
+    rt_df = df.copy()
+    rt_df['Runtime_min'] = rt_df['Runtime'].astype(str).str.replace(' min', '', regex=False)
+    rt_df['Runtime_min'] = pd.to_numeric(rt_df['Runtime_min'], errors='coerce')
+    rt_df = rt_df.dropna(subset=['Runtime_min'])
+    min_movie = rt_df.loc[rt_df['Runtime_min'].idxmin()]
+    max_movie = rt_df.loc[rt_df['Runtime_min'].idxmax()]
+    print("\nRuntime Summary:")
+    print(f"Mean: {rt_df['Runtime_min'].mean():.1f} minutes\nMinimum runtime: {rt_df['Runtime_min'].min():.0f} minutes ({min_movie['Name']})\nMaximum runtime: {rt_df['Runtime_min'].max():.0f} minutes ({max_movie['Name']})")
+
+    def runtime_group(mins):
+        if mins < 90:
+            return '<90 min'
+        elif mins < 120:
+            return '90-120 min'
+        elif mins < 150:
+            return '120-150 min'
+        else:
+            return '>150 min'
+
+    rt_df['RuntimeGroup'] = rt_df['Runtime_min'].apply(runtime_group)
+    runtime_stats = rt_df.groupby('RuntimeGroup').agg(Count=('UserRating', 'count'),Mean=('UserRating', 'mean')).round(2)
+    print("\nRating by Runtime Group:")
+    print(runtime_stats)
+
+    yr_df = df.copy()
+    yr_df['Year'] = pd.to_numeric(yr_df['Year'], errors='coerce')
+    yr_df = yr_df.dropna(subset=['Year'])
+    yr_df['Decade'] = (yr_df['Year'].astype(int) // 10) * 10
+    decade_stats = yr_df.groupby('Decade').agg(Count=('UserRating', 'count'),Mean=('UserRating', 'mean'))
+    decade_stats['BayesianMean'] = (decade_stats['Count'] * decade_stats['Mean'] + m * user_mean) / (decade_stats['Count'] + m)
+    decade_stats = decade_stats.round(2)
+    print("\nRating by Decade:")
+    print(decade_stats)
