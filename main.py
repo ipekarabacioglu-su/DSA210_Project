@@ -3,6 +3,7 @@ import urllib.request
 import urllib.parse
 import json
 import os
+import numpy as np
 from importlib.metadata import distribution
 
 import pandas as pd
@@ -90,7 +91,7 @@ if __name__ == '__main__':
 
     pearson_r = df['UserRating'].corr(df['IMDbRating'], method='pearson')
     print(f"Pearson r: {pearson_r}")
-    spearman_r = df['UserRating'].corr(df['IMDbRating'], method='spearman')
+    spearman_r = df['UserRating'].rank().corr(df['IMDbRating'].rank())
     print(f"Spearman r: {spearman_r}")
 
     df['RatingDiff'] = df['UserRating'] - df['IMDbRating']
@@ -161,3 +162,50 @@ if __name__ == '__main__':
     decade_stats = decade_stats.round(2)
     print("\nRating by Decade:")
     print(decade_stats)
+
+    print("\nHypthesis testing with threshold 0.05)")
+    rng = np.random.default_rng(42)
+    n_perm = 10000
+
+    x = df['IMDbRating'].to_numpy(dtype=float)
+    y = df['UserRating'].to_numpy(dtype=float)
+    obs_r = np.corrcoef(x, y)[0, 1]
+    extreme = 0
+    for _ in range(n_perm):
+        if abs(np.corrcoef(x, rng.permutation(y))[0, 1]) >= abs(obs_r):
+            extreme += 1
+    p_val = (extreme + 1) / (n_perm + 1)
+    print(f"H1 (IMDb vs User Corr): r = {obs_r:.3f}, p = {p_val:.4f} -> {'Significant' if p_val < 0.05 else 'Not Significant'}")
+    group_tests = [
+        ("H2a (Animation vs Others)  ",
+         df[df['Genre'].fillna('').str.contains('Animation')]['UserRating'],
+         df[~df['Genre'].fillna('').str.contains('Animation')]['UserRating']),
+        ("H2b (Romance vs Others)    ",
+         df[df['Genre'].fillna('').str.contains('Romance')]['UserRating'],
+         df[~df['Genre'].fillna('').str.contains('Romance')]['UserRating']),
+        ("H3 (>150 min vs 90-120 min)",
+         rt_df[rt_df['RuntimeGroup'] == '>150 min']['UserRating'],
+         rt_df[rt_df['RuntimeGroup'] == '90-120 min']['UserRating']),
+        ("H4 (Pre-2010 vs 2020s)     ",
+         yr_df[yr_df['Decade'] < 2010]['UserRating'],
+         yr_df[yr_df['Decade'] == 2020]['UserRating']),
+        ("H5 (Japan vs Others)       ",
+         df[df['Country'].fillna('').str.contains('Japan')]['UserRating'],
+         df[~df['Country'].fillna('').str.contains('Japan')]['UserRating']),
+    ]
+    for label, group_a, group_b in group_tests:
+        a = group_a.to_numpy(dtype=float)
+        b = group_b.to_numpy(dtype=float)
+        obs_diff = a.mean() - b.mean()
+        combined = np.concatenate([a, b])
+        extreme = 0
+        for _ in range(n_perm):
+            rng.shuffle(combined)
+            if abs(combined[:len(a)].mean() - combined[len(a):].mean()) >= abs(obs_diff):
+                extreme += 1
+        p_val = (extreme + 1) / (n_perm + 1)
+        if p_val < 0.05:
+            print('Significant')
+        else:
+            print('Not Significant')
+        print(f"{label} : diff = {obs_diff:+.2f}, p = {p_val:.4f}")
