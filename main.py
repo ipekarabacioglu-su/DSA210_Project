@@ -15,9 +15,10 @@ APIKEY = os.getenv("OMDB_API_KEY")
 RATINGS_FILE = 'ratings.csv'
 WATCHLIST_FILE = 'watchlist.csv'
 ENRICHED_FILE = 'enriched.csv'
+ENRICHED_WATCHLIST_FILE = 'enriched_watchlist.csv'
 
-def load_reviewed_films(rated_array: list):
-    with open(RATINGS_FILE, encoding='utf-8-sig')as f:
+def load_reviewed_films(rated_array: list, filename: str ):
+    with open(filename, encoding='utf-8-sig') as f:
         for row in csv.DictReader(f):
             rated_array.append(row)
 
@@ -32,17 +33,15 @@ def format_reviewed_films(rated_array: list, name_array: list, year_array: list,
         rating = rated_array[i]['Rating']
         ratings_array.append(rating)
 
-def fetch_enriched_films(rated_array: list):
-    fieldnames = [
-        'Name', 'Year', 'UserRating',
-        'IMDbRating', 'Runtime', 'Genre', 'Country'
-    ]
-    with open(ENRICHED_FILE, 'w', newline='', encoding='utf-8-sig') as f:
+def fetch_enriched_films(rated_array: list, output_file: str, has_rating: bool):
+    fieldnames = ['Name', 'Year', 'IMDbRating', 'Runtime', 'Genre', 'Country']
+    if has_rating:
+        fieldnames.insert(2, 'UserRating')
+    with open(output_file, 'w', newline='', encoding='utf-8-sig') as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
-
         for film in rated_array:
-            param = urllib.parse.urlencode({'t' : film['Name'], 'y': film['Year'], 'apikey': APIKEY})
+            param = urllib.parse.urlencode({'t': film['Name'], 'y': film['Year'], 'apikey': APIKEY})
             url = f"https://www.omdbapi.com/?{param}"
             with urllib.request.urlopen(url) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -51,20 +50,22 @@ def fetch_enriched_films(rated_array: list):
                 url = f"https://www.omdbapi.com/?{param}"
                 with urllib.request.urlopen(url) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
-
-            writer.writerow({
+            row = {
                 'Name': film['Name'],
                 'Year': film['Year'],
-                'UserRating': film['Rating'],
                 'IMDbRating': data.get('imdbRating'),
                 'Runtime': data.get('Runtime'),
                 'Genre': data.get('Genre'),
-                'Country': data.get('Country'),})
+                'Country': data.get('Country'),
+            }
+            if has_rating:
+                row['UserRating'] = film['Rating']
+            writer.writerow(row)
 
 if __name__ == '__main__':
     rated_array: list = []
-    load_reviewed_films(rated_array)
-    fetch_enriched_films(rated_array)
+    load_reviewed_films(rated_array, RATINGS_FILE)
+    fetch_enriched_films(rated_array, ENRICHED_FILE, has_rating=True)
 
     df = pd.read_csv(ENRICHED_FILE, encoding='utf-8-sig')
     df['UserRating'] = 2 * pd.to_numeric(df['UserRating'], errors='coerce')
@@ -105,12 +106,7 @@ if __name__ == '__main__':
     genres_df = df.dropna(subset=['Genre']).copy()
     genres_df['Genre'] = genres_df['Genre'].str.split(', ')
     genres_df = genres_df.explode('Genre')
-    genre_stats = genres_df.groupby('Genre').agg(
-        Count=('UserRating', 'count'),
-        Mean=('UserRating', 'mean'),
-        Median=('UserRating', 'median'),
-        MeanDiff=('RatingDiff', 'mean')
-    )
+    genre_stats = genres_df.groupby('Genre').agg(Count=('UserRating', 'count'), Mean=('UserRating', 'mean'), Median=('UserRating', 'median'), MeanDiff=('RatingDiff', 'mean'))
     genre_stats['BayesianMean'] = (genre_stats['Count'] * genre_stats['Mean'] + m * user_mean) / (genre_stats['Count'] + m)
     genre_stats = genre_stats.sort_values('BayesianMean', ascending=False).round(2)
     print("\nUser Genre Profile:")
@@ -119,10 +115,7 @@ if __name__ == '__main__':
     countries_df = df.dropna(subset=['Country']).copy()
     countries_df['Country'] = countries_df['Country'].str.split(', ')
     countries_df = countries_df.explode('Country')
-    country_stats = countries_df.groupby('Country').agg(
-        Count=('UserRating', 'count'),
-        Mean=('UserRating', 'mean')
-    )
+    country_stats = countries_df.groupby('Country').agg(Count=('UserRating', 'count'), Mean=('UserRating', 'mean'))
     country_stats['Percentage'] = country_stats['Count'] / count * 100
     country_stats['BayesianMean'] = (country_stats['Count'] * country_stats['Mean'] + m * user_mean) / (country_stats['Count'] + m)
     country_stats = country_stats.sort_values('Count', ascending=False).round(2)
@@ -163,7 +156,7 @@ if __name__ == '__main__':
     print("\nRating by Decade:")
     print(decade_stats)
 
-    print("\nHypthesis testing with threshold 0.05)")
+    print("\nHypothesis testing with threshold 0.05)")
     rng = np.random.default_rng(42)
     n_perm = 10000
 
@@ -209,3 +202,70 @@ if __name__ == '__main__':
         else:
             print('Not Significant')
         print(f"{label} : diff = {obs_diff:+.2f}, p = {p_val:.4f}")
+
+    watchlist_array: list = []
+    load_reviewed_films(watchlist_array, WATCHLIST_FILE)
+    fetch_enriched_films(watchlist_array, ENRICHED_WATCHLIST_FILE, has_rating=False)
+
+    genre_lookup = genre_stats['BayesianMean'].to_dict()
+    country_lookup = country_stats['BayesianMean'].to_dict()
+    runtime_lookup = runtime_stats['Mean'].to_dict()
+    decade_lookup = decade_stats['BayesianMean'].to_dict()
+
+    val_df = df.copy()
+
+    wl_df = pd.read_csv(ENRICHED_WATCHLIST_FILE, encoding='utf-8-sig')
+    wl_df['IMDbRating'] = pd.to_numeric(wl_df['IMDbRating'], errors='coerce')
+    wl_df['Year'] = pd.to_numeric(wl_df['Year'], errors='coerce')
+    wl_valid = wl_df.dropna(subset=['IMDbRating']).copy()
+
+    for target_df in [val_df, wl_valid]:
+        scores = []
+        grades = []
+        for _, row in target_df.iterrows():
+            imdb_score = row['IMDbRating'] + mean_bias
+            genres = str(row['Genre']).split(', ') if pd.notna(row['Genre']) else []
+            g_vals = [genre_lookup[g] for g in genres if g in genre_lookup]
+            genre_score = np.mean(g_vals) if g_vals else user_mean
+            countries = str(row['Country']).split(', ') if pd.notna(row['Country']) else []
+            c_vals = [country_lookup[c] for c in countries if c in country_lookup]
+            country_score = np.mean(c_vals) if c_vals else user_mean
+            rt_val = pd.to_numeric(str(row['Runtime']).replace(' min', ''), errors='coerce')
+            runtime_score = runtime_lookup.get(runtime_group(rt_val), user_mean) if pd.notna(rt_val) else user_mean
+            yr_val = pd.to_numeric(row['Year'], errors='coerce')
+            decade = (int(yr_val) // 10) * 10 if pd.notna(yr_val) else None
+            decade_score = decade_lookup.get(decade, user_mean)
+            score = (0.35 * imdb_score + 0.30 * genre_score + 0.15 * runtime_score + 0.10 * decade_score + 0.10 * country_score)
+            score = round(min(max(score, 1.0), 10.0), 2)
+            scores.append(score)
+            if score >= 9.3:
+                grades.append('S (Must Watch)')
+            elif score >= 8.7:
+                grades.append('A (High Priority)')
+            elif score >= 8.0:
+                grades.append('B (Solid Pick)')
+            else:
+                grades.append('C (Low Priority)')
+        target_df['PredictedScore'] = scores
+        target_df['Grade'] = grades
+
+    mae_mean = (val_df['UserRating'] - user_mean).abs().mean()
+    mae_imdb = (val_df['UserRating'] - val_df['IMDbRating']).abs().mean()
+    mae_imdb_bias = (val_df['UserRating'] - (val_df['IMDbRating'] + mean_bias)).abs().mean()
+    mae_model = (val_df['UserRating'] - val_df['PredictedScore']).abs().mean()
+    pred_corr = val_df['UserRating'].corr(val_df['PredictedScore'])
+    print("\nModel Validation on Watched Movies (Lower MAE = Better)")
+    print(f"Baseline 1 (Always Guess Mean) : MAE = {mae_mean:.3f}")
+    print(f"Baseline 2 (Raw IMDb Rating)   : MAE = {mae_imdb:.3f}")
+    print(f"Baseline 3 (IMDb + User Bias)  : MAE = {mae_imdb_bias:.3f}")
+    print(f"Personal Taste Model (5 feat.) : MAE = {mae_model:.3f} | r = {pred_corr:.3f}")
+
+    wl_valid = wl_valid.sort_values('PredictedScore', ascending=False)
+    wl_valid.to_csv('graded_watchlist.csv', index=False, encoding='utf-8-sig')
+    print(f"\nWatchlist Grading ({len(wl_valid)}/{len(wl_df)} movies graded) ===")
+    print(wl_valid['Grade'].value_counts())
+    show_cols = ['Name', 'Year', 'IMDbRating', 'Genre', 'PredictedScore', 'Grade']
+    print("\nTop 10 Watchlist Recommendations (Watch Next):")
+    print(wl_valid.head(10)[show_cols].to_string(index=False))
+    print("\nBottom 5 Watchlist Movies (Low Priority):")
+    print(wl_valid.tail(5)[show_cols].to_string(index=False))
