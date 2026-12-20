@@ -63,9 +63,9 @@ def fetch_enriched_films(rated_array: list, output_file: str, has_rating: bool):
             writer.writerow(row)
 
 if __name__ == '__main__':
-    #rated_array: list = []
-    #load_reviewed_films(rated_array, RATINGS_FILE)
-    #fetch_enriched_films(rated_array, ENRICHED_FILE, has_rating=True)
+    rated_array: list = []
+    load_reviewed_films(rated_array, RATINGS_FILE)
+    fetch_enriched_films(rated_array, ENRICHED_FILE, has_rating=True)
 
     df = pd.read_csv(ENRICHED_FILE, encoding='utf-8-sig')
     df['UserRating'] = 2 * pd.to_numeric(df['UserRating'], errors='coerce')
@@ -203,9 +203,9 @@ if __name__ == '__main__':
             print('Not Significant')
         print(f"{label} : diff = {obs_diff:+.2f}, p = {p_val:.4f}")
 
-    #watchlist_array: list = []
-    #load_reviewed_films(watchlist_array, WATCHLIST_FILE)
-    #fetch_enriched_films(watchlist_array, ENRICHED_WATCHLIST_FILE, has_rating=False)
+    watchlist_array: list = []
+    load_reviewed_films(watchlist_array, WATCHLIST_FILE)
+    fetch_enriched_films(watchlist_array, ENRICHED_WATCHLIST_FILE, has_rating=False)
 
     genre_lookup = genre_stats['BayesianMean'].to_dict()
     country_lookup = country_stats['BayesianMean'].to_dict()
